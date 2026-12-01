@@ -79,6 +79,7 @@ public:
     LiveFeedback live() const;
     bool takeFinished();      // returns true once after a song ends (and everything is judged)
     void clearHistory();
+    int passNumber() const;   // the current pass; passes that start later get higher numbers
 
     // Analysis thread callback
     void onAnalysisFrame(const AnalysisFrame& f);

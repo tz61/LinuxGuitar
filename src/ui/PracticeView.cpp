@@ -237,7 +237,9 @@ void App::drawTransport() {
     ImGui::EndGroup();
     auto chipW = [&](const char* l) { return TextWidth(l) + 30 * s; };
     SameLineIfFits(chipW(tr("Wait mode")));
-    ToggleChip(tr("Wait mode"), &settings_.waitMode, P.purple, tr("Only continue when you play the right note (W). Great for learning a new song"));
+    ToggleChip(tr("Wait mode"), &settings_.waitMode, P.cyan, tr("Only continue when you play the right note (W). Great for learning a new song"));
+    SameLineIfFits(chipW(tr("Note names")));
+    ToggleChip(tr("Note names"), &settings_.noteNames, P.accent, tr("Show each note's name (C, F#...) on the tiles next to the fret number, to learn the notes on the fretboard (N)"));
     SameLineIfFits(chipW(tr("Metronome")));
     ToggleChip(tr("Metronome"), &settings_.metronome, P.cyan, tr("Click along with the song (M)"));
     SameLineIfFits(chipW(tr("Reference")));
@@ -278,7 +280,7 @@ void App::drawTransport() {
             }
             case TransportState::Playing:
                 stTxt = pa.holding() ? tr("Waiting for you...") : tr("Playing");
-                col = pa.holding() ? P.purple : P.green;
+                col = pa.holding() ? P.cyan : P.green;
                 break;
             case TransportState::Paused: stTxt = tr("Paused"); break;
             case TransportState::Finished: stTxt = tr("Finished"); break;
@@ -288,6 +290,7 @@ void App::drawTransport() {
         ImGui::SameLine();
         ImGui::TextDisabled(tr("%s / %s   bar %d"), fmtTime(pos / std::max(0.1f, settings_.speed)).c_str(),
                             fmtTime(tl->length / std::max(0.1f, settings_.speed)).c_str(), tl->barAt(pos) + 1);
+        drawPhraseTrainerMenu();
     }
 }
 
@@ -329,6 +332,15 @@ void App::drawTimeline(float h) {
                           IM_COL32(24, 26, 30, 220));  // keeps the note markers from running through the text
         dl->AddText(ImVec2(x + 2 * s, p.y + 1), P.accent2, name.c_str());
         dl->PopClipRect();
+    }
+    // Best score per phrase: a coloured line along the bottom; the trainer's phrase is outlined
+    refreshPhrases();
+    for (size_t k = 0; k < phrases_.size(); ++k) {
+        const int best = k < phraseBest_.size() ? phraseBest_[k] : -1;
+        const float x0 = X(phrases_[k].start) + 1, x1 = X(phrases_[k].end) - 1;
+        if (best >= 0)
+            dl->AddRectFilled(ImVec2(x0, p.y + h - 3 * s), ImVec2(x1, p.y + h), best >= 90 ? P.green : best >= 70 ? P.yellow : P.red, 1.5f * s);
+        if (trainerOn_ && (int)k == trainer_.phrase()) dl->AddRect(ImVec2(x0, p.y), ImVec2(x1, p.y + h), P.accent, 3 * s, 0, 1.5f * s);
     }
     const float px = X(heardPos_);
     dl->AddRectFilled(ImVec2(px - 1.5f * s, p.y - 2 * s), ImVec2(px + 1.5f * s, p.y + h + 2 * s), P.accent);
@@ -376,7 +388,7 @@ void App::drawHighway(ImVec2 size) {
     dl->PushClipRect(p, q, true);
     const float topM = 30 * s, botM = 20 * s;
     const float laneH = (size.y - topM - botM) / 6.f;
-    auto laneY = [&](int st) { return p.y + topM + (st + 0.5f) * laneH; };
+    auto laneY = [&](int st) { return p.y + topM + (stringRow(st) + 0.5f) * laneH; };  // high e on top
     const float nowX = p.x + size.x * 0.22f;
     const float pps = 210.f * s * settings_.zoom;  // pixels per second of song time
     PracticeAudio& pa = practice_.audio();
@@ -384,10 +396,9 @@ void App::drawHighway(ImVec2 size) {
     const double t0 = pos - (nowX - p.x) / pps, t1 = pos + (q.x - nowX) / pps;
     auto X = [&](double t) { return nowX + (float)((t - pos) * pps); };
     // Strings
-    static const char* names[6] = {"e", "B", "G", "D", "A", "E"};
     for (int st = 0; st < 6; ++st) {
         float y = laneY(st);
-        if (st % 2 == 0) dl->AddRectFilled(ImVec2(p.x, y - laneH * 0.5f), ImVec2(q.x, y + laneH * 0.5f), IM_COL32(255, 255, 255, 6));
+        if (stringRow(st) % 2 == 0) dl->AddRectFilled(ImVec2(p.x, y - laneH * 0.5f), ImVec2(q.x, y + laneH * 0.5f), IM_COL32(255, 255, 255, 6));
         dl->AddLine(ImVec2(p.x, y), ImVec2(q.x, y), withAlpha(stringColor(st), 0.38f), 1.f + st * 0.4f * s);
     }
     if (!tl) {
@@ -434,7 +445,7 @@ void App::drawHighway(ImVec2 size) {
         const float x = X(e.time);
         const EventResult* r = i < (int)results_.size() ? &results_[i] : nullptr;
         const Judge j = r ? r->judge : Judge::Pending;
-        int topString = 6;
+        int topString = -1;  // the note shown highest (low E is on top)
         for (int k = 0; k < e.noteCount; ++k) {
             const TimelineNote& n = tl->notes[e.firstNote + k];
             const float y = laneY(n.string);
@@ -456,7 +467,7 @@ void App::drawHighway(ImVec2 size) {
             const ImVec2 a(x - hw, y - hh), b(x + hw, y + hh);
             if (i == nextEv && holding) {
                 const float g = 6 * s + 4 * s * pulse;
-                dl->AddRectFilled(ImVec2(a.x - g, a.y - g), ImVec2(b.x + g, b.y + g), withAlpha(P.purple, 0.35f + 0.3f * pulse), 10 * s);
+                dl->AddRectFilled(ImVec2(a.x - g, a.y - g), ImVec2(b.x + g, b.y + g), withAlpha(P.cyan, 0.35f + 0.3f * pulse), 10 * s);
             }
             dl->AddRectFilled(a, b, fill, 6 * s);
             if (i == nextEv) dl->AddRect(ImVec2(a.x - 2 * s, a.y - 2 * s), ImVec2(b.x + 2 * s, b.y + 2 * s), IM_COL32(255, 255, 255, 230), 7 * s, 0, 2 * s);
@@ -466,7 +477,7 @@ void App::drawHighway(ImVec2 size) {
             // Technique marks
             const char* tech = (n.flags & NF_Hammer) ? "h" : (n.flags & NF_Pull) ? "p" : (n.flags & NF_Slide) ? "/" : (n.flags & NF_Bend) ? "b" : nullptr;
             if (tech) dl->AddText(ImVec2(a.x - 9 * s, a.y - 6 * s), P.text, tech);
-            topString = std::min(topString, n.string);
+            if (topString < 0 || stringRow(n.string) < stringRow(topString)) topString = n.string;
         }
         // Chord name / strum direction
         if (!e.chordName.empty() || e.strum != Strum::None) {
@@ -477,7 +488,7 @@ void App::drawHighway(ImVec2 size) {
         }
         if (!e.lyric.empty()) dl->AddText(ImVec2(x - 6 * s, q.y - botM - ImGui::GetFontSize() - 2 * s), P.accent2, loc(e.lyric).c_str());
         // Judgement label
-        if (r && j != Judge::Pending && topString < 6) {
+        if (r && j != Judge::Pending && topString >= 0) {
             char b[48];
             if (j == Judge::Miss) std::snprintf(b, sizeof b, "%s", tr("miss"));
             else if (j == Judge::WrongPitch)
@@ -494,7 +505,7 @@ void App::drawHighway(ImVec2 size) {
     // Now line
     dl->AddRectFilled(ImVec2(nowX - 1.5f * s, p.y + topM - 10 * s), ImVec2(nowX + 1.5f * s, q.y - botM + 10 * s), P.accent);
     for (int st = 0; st < 6; ++st) {
-        dl->AddText(ImVec2(p.x + 6 * s, laneY(st) - ImGui::GetFontSize() * 0.5f), stringColor(st), names[st]);
+        dl->AddText(ImVec2(p.x + 6 * s, laneY(st) - ImGui::GetFontSize() * 0.5f), stringColor(st), stringLabel(st));
     }
     // Count-in / waiting hint
     if (pa.state() == TransportState::CountIn) {
@@ -528,8 +539,9 @@ void App::drawHighway(ImVec2 size) {
             std::snprintf(b, sizeof b, tr("   You played %s, try again"), midiToName(lf.wrongMidi).c_str());
             hint += b;
         }
-        dl->AddText(boldFont(), ImGui::GetFontSize() * 1.1f, ImVec2(nowX + 24 * s, p.y + 6 * s), P.purple, hint.c_str());
+        dl->AddText(boldFont(), ImGui::GetFontSize() * 1.1f, ImVec2(nowX + 24 * s, p.y + 6 * s), P.cyan, hint.c_str());
     }
+    drawLaneBanner(dl, p, q);
     dl->PopClipRect();
     // Mouse wheel zoom
     if (hovered) {
@@ -804,6 +816,45 @@ void App::drawSummaryPopup() {
         ImGui::Text(tr("Hit %d / %d    perfect %d  good %d  OK %d  wrong %d  missed %d    best combo %d"), st.hits(), st.judged,
                     st.perfect, st.good, st.ok, st.wrong, st.miss, st.maxCombo);
         ImGui::TextDisabled(tr("Speed %.0f%%%s"), lastSummary_.speed * 100.f, lastSummary_.wait ? tr("  · wait mode") : "");
+        if (lastPhraseAcc_.size() > 1 && lastPhraseAcc_.size() == phrases_.size()) {
+            ImGui::Separator();
+            SectionTitle(tr("By phrase"));
+            const int weak = phrase::weakest(lastPhraseAcc_);
+            const float labW = 150 * s, pctW = 48 * s;
+            const float barW = ImGui::GetContentRegionAvail().x - labW - pctW - 16 * s;
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            for (int k = 0; k < (int)lastPhraseAcc_.size(); ++k) {
+                const int a = lastPhraseAcc_[k];
+                const ImU32 c = a < 0 ? P.textDim : a >= 90 ? P.green : a >= 70 ? P.yellow : P.red;
+                const ImVec2 r = ImGui::GetCursorScreenPos();
+                const float fh = ImGui::GetFontSize();
+                std::string lab = phraseLabel(k);
+                dl->PushClipRect(r, ImVec2(r.x + labW - 6 * s, r.y + fh + 4 * s), true);
+                dl->AddText(r, k == weak ? P.red : P.text, lab.c_str());
+                dl->PopClipRect();
+                const ImVec2 b0(r.x + labW, r.y + fh * 0.2f), b1(r.x + labW + barW, r.y + fh * 0.85f);
+                dl->AddRectFilled(b0, b1, P.panel2, 3 * s);
+                if (a > 0) dl->AddRectFilled(b0, ImVec2(b0.x + barW * a / 100.f, b1.y), c, 3 * s);
+                char pb[16];
+                if (a >= 0) std::snprintf(pb, sizeof pb, "%d%%", a);
+                else std::snprintf(pb, sizeof pb, "-");
+                dl->AddText(ImVec2(r.x + labW + barW + 10 * s, r.y), c, pb);
+                ImGui::Dummy(ImVec2(labW + barW + pctW, fh + 4 * s));
+            }
+            if (weak >= 0 && lastPhraseAcc_[weak] < 100) {
+                char wb[160];
+                std::snprintf(wb, sizeof wb, tr("Practise \"%s\" in the phrase trainer"), phraseLabel(weak).c_str());
+                ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(200, 128, 40, 255));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(220, 145, 55, 255));
+                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(20, 20, 22, 255));
+                const bool go = ImGui::Button(wb);
+                ImGui::PopStyleColor(3);
+                if (go) {
+                    startTrainer(weak);
+                    ImGui::CloseCurrentPopup();
+                }
+            }
+        }
         ImGui::Separator();
         SectionTitle(tr("Tips"));
         ImGui::PushTextWrapPos(0.f);
@@ -866,6 +917,222 @@ void App::drawSummaryPopup() {
 
 // ------------------------------------------------------------------ layout
 
+void App::drawPracticeView(ImVec2 size) {
+    const float s = S();
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    if (settings_.lane3d) {
+        if (!drawNeck3D(size)) drawHighway3D(size);  // simple drawn view if OpenGL can't
+    } else {
+        drawHighway(size);
+    }
+    const ImVec2 after = ImGui::GetCursorScreenPos();
+    if (stage_) drawNextCard(p0, ImVec2(p0.x + size.x, p0.y + size.y));
+    // Fullscreen button in the view's top-right corner
+    const char* label = stage_ ? tr("Exit full screen") : tr("Full screen");
+    const ImVec2 bs(TextWidth(label) + 20 * s, 28 * s);
+    ImGui::SetCursorScreenPos(ImVec2(p0.x + size.x - bs.x - 8 * s, p0.y + size.y - bs.y - 8 * s));  // clear of the streak HUD
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.05f, 0.06f, 0.10f, 0.70f));
+    if (ImGui::Button(label, bs)) {
+        stage_ = !stage_;
+        windowFull_ = stage_;
+    }
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", stage_ ? tr("Back to the full practice page (Esc)") : tr("Fill the screen with the note view (F11: window only)"));
+    ImGui::SetCursorScreenPos(after);
+    ImGui::Dummy(ImVec2(0, 0));
+}
+
+// Full view: a floating card with the next note or chord, in the style of the Next panel but game-like: it stays put and
+// updates in place; a ring counts down to when it is due, its border flashes green or red as the last one was judged, and turns cyan while wait
+// mode holds for it. A smaller "then" chip shows the one after.
+void App::drawNextCard(ImVec2 p, ImVec2 q) {
+    const float s = S();
+    auto tl = practice_.timeline();
+    const int ev = nextEventIndex();
+    const double now = ImGui::GetTime();
+    if (!tl || ev < 0 || ev >= (int)tl->events.size()) {
+        cardEv_ = -1;
+        return;
+    }
+    if (ev != cardEv_) {
+        if (cardEv_ >= 0 && cardEv_ < (int)results_.size()) {
+            const Judge j = results_[cardEv_].judge;
+            cardFlash_ = (j == Judge::Perfect || j == Judge::Good || j == Judge::Ok) ? 1 : (j == Judge::Miss || j == Judge::WrongPitch) ? -1 : 0;
+        } else {
+            cardFlash_ = 0;
+        }
+        cardEv_ = ev;
+        cardAt_ = now;
+    }
+    const TimelineEvent& e = tl->events[ev];
+    PracticeAudio& pa = practice_.audio();
+    const bool holding = pa.holding();
+    const float until = (float)((e.time - pa.position()) / std::max(0.25f, settings_.speed));
+    const float age = (float)(now - cardAt_);
+    if (until > 4.f && !holding) return;  // nothing coming soon: stay out of the way
+    const float fade = std::clamp((4.f - until) / 1.f, 0.f, 1.f);
+
+    // What to show
+    std::string title, sub;
+    std::vector<FretMark> marks;
+    static char labs[6][4];
+    int maxF = 0, minF = 99;
+    for (int k = 0; k < e.noteCount; ++k) {
+        const TimelineNote& n = tl->notes[e.firstNote + k];
+        if (!n.playable()) continue;
+        std::snprintf(labs[k % 6], 4, "%d", n.fret);
+        marks.push_back({n.string, n.fret, stringColor(n.string), labs[k % 6]});
+        maxF = std::max(maxF, n.fret);
+        if (n.fret > 0) minF = std::min(minF, n.fret);
+    }
+    if (marks.empty()) return;
+    ImU32 subCol = P.textDim;
+    if (e.noteCount >= 3 || marks.size() >= 3) {
+        title = e.chordName.empty() ? tr("Chord") : e.chordName;
+        char b[48];
+        std::snprintf(b, sizeof b, tr("%d strings"), (int)marks.size());
+        sub = b;
+    } else {
+        const FretMark& m = marks[0];
+        const TimelineNote& n = tl->notes[e.firstNote];
+        title = pitchClassName(n.midi);
+        for (size_t k = 1; k < marks.size(); ++k) title += std::string(" ") + pitchClassName(tl->notes[e.firstNote + k].midi);
+        char b[64];
+        if (m.fret == 0) std::snprintf(b, sizeof b, tr("%s string open"), stringLabel(m.string));
+        else std::snprintf(b, sizeof b, tr("%s string fret %d"), stringLabel(m.string), m.fret);
+        sub = b;
+        subCol = stringColor(m.string);
+    }
+    // The one after
+    std::string then;
+    for (int i = ev + 1; i < (int)tl->events.size() && then.empty(); ++i) {
+        const TimelineEvent& f = tl->events[i];
+        if (f.noteCount >= 3) {
+            if (f.chordName != e.chordName || e.noteCount < 3) then = f.chordName.empty() ? tr("Chord") : f.chordName;  // the next change
+        } else
+            for (int k = 0; k < f.noteCount; ++k) {
+                const TimelineNote& n = tl->notes[f.firstNote + k];
+                if (!n.playable()) continue;
+                char b[24];
+                std::snprintf(b, sizeof b, "%s %d", stringLabel(n.string), n.fret);
+                then = b;
+                break;
+            }
+    }
+
+    // Layout: top-right, under the streak, sliding in from the right
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float W = 340 * s, H = 190 * s;
+    const ImVec2 a(q.x - W - 16 * s, p.y + 78 * s), b(a.x + W, a.y + H);
+    auto A = [&](ImU32 c, float k = 1.f) { return withAlpha(c, ((c >> IM_COL32_A_SHIFT) & 0xFF) / 255.f * fade * k); };
+    // Border: cyan pulse while waiting, a flash for how the last one went, else the next string's colour
+    ImU32 edge = withAlpha(subCol == P.textDim ? P.accent : subCol, 0.8f);
+    const float flash = std::clamp(1.f - age / 0.45f, 0.f, 1.f);
+    if (holding) edge = withAlpha(P.cyan, 0.6f + 0.4f * (0.5f + 0.5f * std::sin((float)now * 6.f)));
+    else if (cardFlash_ && flash > 0.f) edge = cardFlash_ > 0 ? P.green : P.red;
+    const ImVec2 a2 = a, b2 = b;
+    if (cardFlash_ > 0 && flash > 0.f)  // a green burst behind the card
+        dl->AddRectFilled(ImVec2(a2.x - 10 * s * flash, a2.y - 10 * s * flash), ImVec2(b2.x + 10 * s * flash, b2.y + 10 * s * flash),
+                          A(withAlpha(P.green, 0.35f * flash)), 18 * s);
+    dl->AddRectFilled(a2, b2, A(IM_COL32(12, 14, 28, 215)), 14 * s);
+    dl->AddRect(a2, b2, A(edge), 14 * s, 0, 2.5f * s);
+
+    // Countdown ring with the title beside it
+    const float R = 24 * s;
+    const ImVec2 rc(a2.x + 18 * s + R, a2.y + 16 * s + R);
+    const float t01 = holding ? 1.f : std::clamp(1.f - until / 2.f, 0.f, 1.f);
+    dl->PathArcTo(rc, R, 0, 6.2832f, 40);
+    dl->PathStroke(A(IM_COL32(255, 255, 255, 40)), 0, 5 * s);
+    if (t01 > 0.f) {
+        dl->PathArcTo(rc, R, -1.5708f, -1.5708f + 6.2832f * t01, 40);
+        dl->PathStroke(A(holding ? P.cyan : (t01 > 0.92f ? P.yellow : edge)), 0, 5 * s);
+    }
+    char cnt[16];
+    if (holding) std::snprintf(cnt, sizeof cnt, "%s", tr("Now"));
+    else std::snprintf(cnt, sizeof cnt, "%.1f", std::max(0.f, until));
+    const ImVec2 cs = boldFont()->CalcTextSizeA(14 * s, FLT_MAX, 0, cnt);
+    dl->AddText(boldFont(), 14 * s, ImVec2(rc.x - cs.x * 0.5f, rc.y - cs.y * 0.5f), A(P.text), cnt);
+    const float tx = rc.x + R + 16 * s;
+    dl->AddText(boldFont(), 34 * s, ImVec2(tx, a2.y + 10 * s), A(P.text), title.c_str());
+    dl->AddText(ImGui::GetFont(), 16 * s, ImVec2(tx, a2.y + 50 * s), A(subCol), sub.c_str());
+    if (!then.empty()) {  // "then" chip, top-right
+        char t[48];
+        std::snprintf(t, sizeof t, "%s %s", tr("then"), then.c_str());
+        const ImVec2 ts = ImGui::CalcTextSize(t);
+        const ImVec2 c0(b2.x - ts.x - 22 * s, a2.y + 12 * s);
+        dl->AddRectFilled(c0, ImVec2(b2.x - 10 * s, c0.y + ts.y + 6 * s), A(IM_COL32(255, 255, 255, 22)), 8 * s);
+        dl->AddText(ImVec2(c0.x + 6 * s, c0.y + 3 * s), A(P.textDim), t);
+    }
+    // Mini fretboard with the fingers (low E on top), like the Next panel
+    const int first = maxF <= 7 ? 1 : std::max(1, minF - 1), last = first + 7;
+    const ImVec2 fp(a2.x + 12 * s, a2.y + 82 * s);
+    if (fade > 0.05f) Fretboard(dl, fp, ImVec2(W - 44 * s, H - 94 * s), first, last, marks.data(), (int)marks.size());
+}
+
+// Full view: only the notes, with a slim bar for play/pause, the score and the way out
+void App::drawStage() {
+    const float s = S();
+    practice_.snapshot(results_, stats_);
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->Pos);
+    ImGui::SetNextWindowSize(vp->Size);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8 * s, 0));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImGui::ColorConvertU32ToFloat4(P.bg));
+    ImGui::Begin("##stage", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    const float barH = 44 * s;
+    ImGui::SetCursorPos(ImVec2(10 * s, 4 * s));
+    PracticeAudio& pa = practice_.audio();
+    const TransportState st = pa.state();
+    const bool playing = st == TransportState::Playing || st == TransportState::CountIn;
+    ImGui::BeginDisabled(!practice_.timeline());
+    if (IconButton("##sstop", IconBack, ImVec2(44 * s, 36 * s), false, 0, tr("Back to the start"))) practice_.stop();
+    ImGui::SameLine();
+    if (IconButton("##splay", playing ? IconPause : IconPlay, ImVec2(58 * s, 36 * s), true, playing ? P.yellow : P.green,
+                   playing ? tr("Pause (Space)") : tr("Start (Space)"))) {
+        if (playing) practice_.pause();
+        else practice_.play();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine(0, 16 * s);
+    ImGui::SetCursorPosY(4 * s + (36 * s - ImGui::GetTextLineHeight()) * 0.5f);
+    if (song_) ImGui::TextUnformatted(song_->title.empty() ? baseName(songPath_).c_str() : loc(song_->title).c_str());
+    ImGui::SameLine(0, 20 * s);
+    ImGui::SetCursorPosY(4 * s + (36 * s - ImGui::GetTextLineHeight()) * 0.5f);
+    ImGui::TextDisabled("%s %d%%   %s %.0f%%", tr("Score"), (int)std::lround(stats_.score() * 100.f), tr("Speed"), settings_.speed * 100.f);
+    if (settings_.waitMode) {  // what wait mode is holding for (or that it is on)
+        std::string w;
+        auto tl = practice_.timeline();
+        const int ne = nextEventIndex();
+        if (pa.holding() && tl && ne >= 0 && ne < (int)tl->events.size()) {
+            const TimelineEvent& e = tl->events[ne];
+            for (int k = 0; k < e.noteCount; ++k) {
+                const TimelineNote& n = tl->notes[e.firstNote + k];
+                if (!n.playable()) continue;
+                char b[64];
+                if (n.fret == 0) std::snprintf(b, sizeof b, tr("%s string open (%s)"), stringLabel(n.string), pitchClassName(n.midi));
+                else std::snprintf(b, sizeof b, tr("%s string fret %d (%s)"), stringLabel(n.string), n.fret, pitchClassName(n.midi));
+                if (!w.empty()) w += ",  ";
+                w += b;
+            }
+        }
+        ImGui::SameLine(0, 20 * s);
+        ImGui::SetCursorPosY(4 * s + (36 * s - ImGui::GetTextLineHeight()) * 0.5f);
+        if (w.empty()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(P.cyan), "%s", tr("Wait mode on (W)"));
+        else ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(P.cyan), "%s %s", tr("Waiting for:"), w.c_str());
+    }
+    ImGui::SetCursorPos(ImVec2(0, barH));
+    drawPracticeView(ImVec2(vp->Size.x, vp->Size.y - barH));
+    drawSummaryPopup();
+    drawToasts();
+    ImGui::End();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
+}
+
 void App::drawPractice() {
     const float s = S();
     practice_.snapshot(results_, stats_);
@@ -881,13 +1148,14 @@ void App::drawPractice() {
     drawTransport();
     drawTimeline(24 * s);
     ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float hwH = std::max(200.f * s, avail.y * 0.52f);
-    drawHighway(ImVec2(avail.x, hwH));
+    const float hwH = std::max(200.f * s, avail.y * (settings_.lane3d ? 0.64f : 0.52f));  // the 3D neck needs room
+    drawPracticeView(ImVec2(avail.x, hwH));
     avail = ImGui::GetContentRegionAvail();
     const float infoW = std::clamp(avail.x * 0.34f, 300.f * s, 440.f * s);
     drawPitchRoll(ImVec2(avail.x - infoW - 8 * s, avail.y));
     ImGui::SameLine(0, 8 * s);
-    drawInfoPanel(ImVec2(infoW, avail.y));
+    if (trainerOn_) drawTrainerPanel(ImVec2(infoW, avail.y));
+    else drawInfoPanel(ImVec2(infoW, avail.y));
     ImGui::EndChild();
 }
 

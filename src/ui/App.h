@@ -10,6 +10,7 @@
 
 #include "analysis/Analyzer.h"
 #include "audio/Engine.h"
+#include "practice/PhraseTrainer.h"
 #include "practice/Practice.h"
 #include "song/Song.h"
 #include "ui/FileDialog.h"
@@ -26,13 +27,19 @@ struct AppOptions {
     std::string preset;     // preset name to load at startup
     int tab = -1;
     bool autoplay = false;
+    int phrase = 0;         // > 0: start the phrase trainer on this phrase (1-based) after opening
+    bool stage = false;     // start with the practice view filling the window
     float dpiScale = 1.f;  // UI scale suggested by the screen DPI
 };
 
-enum class Tab { Rack = 0, Practice, Tuner, Looper, Settings, Count };
+enum class Tab { Rack = 0, Practice, Tuner, Looper, Settings, Strum, Count };
 
 // Registers the Chinese catalog for UI strings (ui/I18nZh.cpp)
 void registerUiTranslations();
+
+namespace scene {
+class GuitarScene;
+}
 
 class App {
 public:
@@ -49,6 +56,9 @@ public:
         return c;
     }
     float uiScale() const { return settings_.uiScale; }
+    // Whether the window should be fullscreen (F11, or the view's fullscreen button); main() applies it
+    bool wantsFullscreen() const { return windowFull_; }
+    void setFullscreen(bool on) { windowFull_ = on; }
     void setUiScale(float scale);
     void setLanguage(int lang);  // 0 English, 1 Chinese
     // main() reports the window state before exiting so it can be restored next time
@@ -73,12 +83,24 @@ private:
     void drawMetronomeOptions(float width);  // metronome volume, count-in and ending beats (practice popup + Settings)
     void drawTimeline(float h);
     void drawHighway(ImVec2 size);
+    void drawHighway3D(ImVec2 size);  // Lane3DView.cpp
+    bool drawNeck3D(ImVec2 size);  // Neck3DView.cpp: the OpenGL guitar scene; false if it cannot run (draw the simple view)
+    void drawLaneHud(ImDrawList* dl, ImVec2 p, ImVec2 q);  // section, streak, count-in, banner over a 3D view
+    void spawnSparks(ImVec2 at, ImU32 col, int count, int seed);
+    void drawSparks(ImDrawList* dl, float dt);
+    void drawLaneBanner(ImDrawList* dl, ImVec2 p, ImVec2 q);
+    void drawPhraseTrainerMenu();
+    void drawTrainerPanel(ImVec2 size);
     void drawPitchRoll(ImVec2 size);
     void drawInfoPanel(ImVec2 size);
     void drawSummaryPopup();
     void drawTuner();
     void drawLooper();
     void drawSettings();
+    void drawStrum();
+    void drawStrumTimeline(ImVec2 size, double heard);
+    void drawStrumResults();
+    void drawStrumLineUp(double heard);
     void drawToasts();
     void drawWelcome();
 
@@ -98,7 +120,20 @@ private:
     void handleShortcuts();
     void toast(const std::string& msg, bool error = false);
     void syncPractice();
+    void refreshPhrases();  // rebuilds the phrase list when the timeline changes
+    void startTrainer(int phrase);
+    void stopTrainer();
+    void stepTrainer();     // every frame: score finished loops and change the speed
+    void laneBanner(const std::string& text, ImU32 col);
+    std::string phraseLabel(int i) const;
     void autoGainStep();
+    void beginStrum(bool lineUp);
+    void stopStrum();
+    void stepStrum();     // every frame: collect strums, score, finish
+    void strumKeys();
+    void setLineUp(float ms);  // saves the timing correction, keeping the old value to revert to
+    bool strumActive() const { return strumId_ != 0; }
+    double strumHeard();  // seconds since the run's first click, as the player hears it (negative before it)
     float songBpm() const;
     int nextEventIndex() const;
     // Song position the player hears right now: the transport runs ahead of the speakers/headphones by the output
@@ -145,6 +180,61 @@ private:
     char libFilter_[64] = {0};
     bool loopSetMode_ = false;
     double loopDragStart_ = -1;
+
+    // Phrases and the phrase trainer
+    std::vector<phrase::Phrase> phrases_;
+    const SongTimeline* phrasesTl_ = nullptr;
+    const Song* phrasesSong_ = nullptr;
+    std::vector<int> phraseBest_;     // best per phrase (saved)
+    std::vector<int> lastPhraseAcc_;  // per phrase, the pass in the summary popup
+    bool trainerOn_ = false;
+    float stringDim_[6] = {};  // 3D view: the strings' dimming, eased (Neck3DView.cpp)
+    bool stage_ = false;       // the practice view fills the window (PracticeView.cpp: drawStage)
+    bool windowFull_ = false;  // the window itself is fullscreen
+    void drawStage();
+    void drawNextCard(ImVec2 p, ImVec2 q);  // full view: the floating "next note / chord" card
+    int cardEv_ = -1;        // the event the card shows
+    double cardAt_ = -10;    // when it changed (for the slide-in)
+    int cardFlash_ = 0;      // how the one before went: 1 hit, -1 missed
+    void drawPracticeView(ImVec2 size);  // the 3D (or 2D) note view with its fullscreen button
+    int phrasePick_ = 0;              // phrase selected in the trainer menu
+    phrase::Trainer trainer_;
+    int trainerLastPass_ = 0;         // passes up to this number are already scored
+    float trainerPrevSpeed_ = 1.f;    // speed to restore when the trainer stops
+    std::string bannerText_;
+    ImU32 bannerCol_ = 0;
+    double bannerAt_ = -10;
+    // 3D lane
+    struct Spark {
+        ImVec2 pos, vel;
+        float life;
+        ImU32 col;
+    };
+    std::vector<Spark> sparks_;
+    std::vector<Judge> laneJudged_;   // per event, the judgment already shown (sparks fire on a change)
+    const SongTimeline* laneTl_ = nullptr;
+    float laneFocus_ = 0;             // 3D camera: point along the neck it centres on (mm from the nut, smoothed)
+    float laneSpan_ = 230;            // 3D camera: length of neck it frames (mm, smoothed)
+    // OpenGL guitar scene (the 3D view)
+    std::unique_ptr<scene::GuitarScene> neckScene_;
+    std::string neckError_;
+    bool neckCamOpen_ = false;
+    bool neckFollow_ = true;          // the camera follows the frets coming up
+    float glFocus_ = 9.f, glSpan_ = 21.f;  // what it frames along the neck (cm, smoothed)
+    const SongTimeline* glTl_ = nullptr;   // song the framing was set for
+
+    // Strum trainer
+    enum class StrumView { Timeline, Results, LineUp };
+    StrumView strumView_ = StrumView::Timeline;
+    strum::Run strumRun_;
+    strum::Summary strumResult_;
+    strum::OnsetFilter strumFilter_;
+    SpscRing<uint64_t> strumOnsets_{1024};  // analysis thread -> UI (engine frames)
+    uint32_t strumId_ = 0;                  // click track run, 0 = not running
+    bool strumLineUp_ = false;              // the run is a "line up timing" measurement
+    std::vector<double> lineUpStrums_;
+    int lineUpState_ = 0;                   // 0 ready, 1 measured, 2 too few strums
+    float lineUpMs_ = 0;
 
     // Meters
     float inPeakHold_ = -120, outPeakHold_ = -120;

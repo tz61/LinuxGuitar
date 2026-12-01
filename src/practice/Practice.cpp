@@ -126,6 +126,11 @@ bool Practice::takeFinished() {
     return f;
 }
 
+int Practice::passNumber() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return passNo_;
+}
+
 void Practice::clearHistory() {
     std::lock_guard<std::mutex> lk(mu_);
     passes_.clear();

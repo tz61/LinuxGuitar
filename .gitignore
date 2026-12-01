@@ -1,5 +1,6 @@
 build*/
 third_party/imgui/
+third_party/glm/
 *.tmp
 .cache/
 /compile_commands.json

@@ -66,8 +66,10 @@ void usage() {
         "  --demo                demo: a simulated player plays the current song (use with --simulate)\n"
         "  --device hw:X,Y       ALSA device to use (default hw:PCH,0)\n"
         "  --preset NAME         load a preset at startup\n"
-        "  --tab 0..4            initial page (0 effects, 1 practice, 2 tuner, 3 looper, 4 settings)\n"
+        "  --tab 0..5            initial page (0 effects, 1 practice, 2 tuner, 3 looper, 4 settings, 5 strum)\n"
         "  --play                start playing right after opening\n"
+        "  --phrase N            start the phrase trainer on phrase N (1 = first) right after opening\n"
+        "  --stage               start with the note view filling the window\n"
         "  --screenshot FILE.png render, save a screenshot and exit (for testing)\n"
         "  --wait SECONDS        how long to run before the screenshot (default 3)\n"
         "  --size WxH            window size\n"
@@ -142,6 +144,8 @@ int main(int argc, char** argv) {
         else if (a == "--preset") opt.preset = next();
         else if (a == "--tab") opt.tab = std::atoi(next().c_str());
         else if (a == "--play") opt.autoplay = true;
+        else if (a == "--phrase") opt.phrase = std::atoi(next().c_str());
+        else if (a == "--stage") opt.stage = true;
         else if (a == "--screenshot") shot = next();
         else if (a == "--wait") shotWait = std::atof(next().c_str());
         else if (a == "--size") std::sscanf(next().c_str(), "%dx%d", &winW, &winH);
@@ -264,6 +268,10 @@ int main(int argc, char** argv) {
             }
         }
         if (app.takeScaleChange()) gs::ui::applyTheme(app.uiScale());
+        if (shot.empty()) {  // F11 / the view's fullscreen button
+            const bool full = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
+            if (full != app.wantsFullscreen()) SDL_SetWindowFullscreen(window, app.wantsFullscreen() ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+        }
         if (gs::language() != titleLang) {
             titleLang = gs::language();
             SDL_SetWindowTitle(window, gs::tr(kTitle));

@@ -46,12 +46,17 @@ std::vector<Field> fields(Settings& s) {
         B("reserveDevice", s.reserveDevice), B("systemAudio", s.systemAudio), F("systemAudioDb", s.systemAudioDb),
         S("inputSource", s.inputSource), I("boost", s.boost), F("captureDb", s.captureDb), B("applyHwGain", s.applyHwGain),
         I("inputChannel", s.inputChannel), F("inputGainDb", s.inputGainDb), I("outputTarget", s.outputTarget), S("outputDevice", s.outputDevice), F("masterDb", s.masterDb),
-        F("guitarDb", s.guitarDb), F("speed", s.speed), B("waitMode", s.waitMode), B("metronome", s.metronome),
+        F("guitarDb", s.guitarDb), F("speed", s.speed), B("waitMode", s.waitMode), B("noteNames", s.noteNames), B("metronome", s.metronome),
         F("metronomeVol", s.metronomeVol), B("reference", s.reference), F("referenceVol", s.referenceVol),
-        B("countIn", s.countIn), I("countInBeats", s.countInBeats), I("endBeats", s.endBeats), F("tolerance", s.tolerance), F("latencyOffsetMs", s.latencyOffsetMs),
+        B("countIn", s.countIn), I("countInBeats", s.countInBeats), I("endBeats", s.endBeats), F("tolerance", s.tolerance), F("latencyOffsetMs", s.latencyOffsetMs), F("latencyPrevMs", s.latencyPrevMs),
         B("autoStart", s.autoStart), F("zoom", s.zoom), F("freeBpm", s.freeBpm), I("beatsPerBar", s.beatsPerBar),
         F("a4", s.a4), B("tunerMute", s.tunerMute), I("tuning", s.tuning), I("language", s.language), F("uiScale", s.uiScale), I("winW", s.winW),
         I("winH", s.winH), B("winMax", s.winMax), I("tab", s.tab),
+        I("strumPattern", s.strumPattern), B("strumMute", s.strumMute),
+        I("strumTempo0", s.strumTempo[0]), I("strumTempo1", s.strumTempo[1]), I("strumTempo2", s.strumTempo[2]), I("strumTempo3", s.strumTempo[3]),
+        I("strumBest0", s.strumBest[0]), I("strumBest1", s.strumBest[1]), I("strumBest2", s.strumBest[2]), I("strumBest3", s.strumBest[3]),
+        B("lane3d", s.lane3d), I("phraseStart", s.phraseStart), I("phraseTarget", s.phraseTarget),
+        I("phraseStep", s.phraseStep), I("phraseGoal", s.phraseGoal), I("phraseClean", s.phraseClean),
         S("lastSong", s.lastSong), S("lastPreset", s.lastPreset), B("showLibrary", s.showLibrary),
     };
 }
@@ -80,6 +85,9 @@ bool Settings::load(const std::string& path) {
     uiScale = std::clamp(uiScale, 0.6f, 2.5f);
     language = std::clamp(language, 0, 1);
     speed = std::clamp(speed, 0.25f, 1.5f);
+    strumPattern = std::clamp(strumPattern, 0, 3);
+    for (int& t : strumTempo) t = std::clamp(t, 40, 200);
+    for (int& t : strumBest) t = std::clamp(t, 0, 200);
     return true;
 }
 

@@ -7,6 +7,7 @@
 
 #include "common/SpscRing.h"
 #include "practice/PluckSynth.h"
+#include "practice/Strum.h"
 #include "practice/Timeline.h"
 
 namespace gs {
@@ -28,6 +29,7 @@ public:
     PracticeAudio();
     void prepare(double fs, int maxBlock);
     double sampleRate() const { return fs_; }
+    strum::ClickTrack& strumClicks() { return strumClicks_; }
 
     // ---- audio thread ----
     void process(float* L, float* R, int n, uint64_t frameClock);
@@ -97,6 +99,7 @@ private:
     PluckSynth synth_;
     PluckSynth previewSynth_;  // auditioning (independent of the reference switch)
     ClickSynth click_;
+    strum::ClickTrack strumClicks_;
     const SongTimeline* tl_ = nullptr;
     TransportState state_ = TransportState::Stopped;
     double pos_ = 0;

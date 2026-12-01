@@ -160,4 +160,41 @@ int Library::nextOf(const std::string& path) const {
     return i + 1;
 }
 
+std::vector<int> Library::phraseBest(const std::string& path, size_t phrases) const {
+    auto it = phraseScores_.find(baseName(path));
+    if (it == phraseScores_.end() || it->second.size() != phrases) return std::vector<int>(phrases, -1);
+    return it->second;
+}
+
+void Library::recordPhrases(const std::string& path, const std::vector<int>& acc) {
+    auto& v = phraseScores_[baseName(path)];
+    if (v.size() != acc.size()) v.assign(acc.size(), -1);
+    for (size_t i = 0; i < acc.size(); ++i) v[i] = std::max(v[i], acc[i]);
+}
+
+// One line per song: file name, then the best per phrase, tab separated
+void Library::loadPhraseScores(const std::string& file) {
+    bool ok = false;
+    std::istringstream is(readFile(file, &ok));
+    std::string line;
+    while (ok && std::getline(is, line)) {
+        std::istringstream ls(line);
+        std::string name, v;
+        if (!std::getline(ls, name, '\t') || name.empty()) continue;
+        std::vector<int> best;
+        while (std::getline(ls, v, '\t')) best.push_back(std::atoi(v.c_str()));
+        phraseScores_[name] = best;
+    }
+}
+
+void Library::savePhraseScores(const std::string& file) const {
+    std::ostringstream o;
+    for (auto& kv : phraseScores_) {
+        o << kv.first;
+        for (int v : kv.second) o << "\t" << v;
+        o << "\n";
+    }
+    writeFile(file, o.str());
+}
+
 }  // namespace gs

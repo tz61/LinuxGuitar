@@ -33,7 +33,7 @@ struct FretMark {
     ImU32 col;
     const char* label;
 };
-void Fretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, int firstFret, int lastFret, const FretMark* marks, int n);
+void Fretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, int firstFret, int lastFret, const FretMark* marks, int n);  // high e on top
 void HelpTip(const char* text);
 // Slider for a 0..1 value, shown as 0-100%
 bool PercentSlider(const char* label, float* v);

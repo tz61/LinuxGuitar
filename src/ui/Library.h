@@ -33,13 +33,19 @@ public:
     void recordScore(const std::string& path, float score);
     void loadScores(const std::string& file);
     void saveScores(const std::string& file) const;
-    int nextOf(const std::string& path) const;  // next song (lesson order)
+    int nextOf(const std::string& path) const;
+    // Best accuracy (0..100, -1 = none) per phrase of a song; kept only while the song splits into the same phrases
+    std::vector<int> phraseBest(const std::string& path, size_t phrases) const;
+    void recordPhrases(const std::string& path, const std::vector<int>& acc);
+    void loadPhraseScores(const std::string& file);
+    void savePhraseScores(const std::string& file) const;  // next song (lesson order)
 
 private:
     SongEntry probe(const std::string& path, bool builtin) const;
     std::vector<SongEntry> entries_;
     std::string userDir_;
-    std::map<std::string, std::pair<float, int>> scores_;  // file name -> (best score, play count)
+    std::map<std::string, std::pair<float, int>> scores_;
+    std::map<std::string, std::vector<int>> phraseScores_;  // file name -> best per phrase  // file name -> (best score, play count)
 };
 
 }  // namespace gs

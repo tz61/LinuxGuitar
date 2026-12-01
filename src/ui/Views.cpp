@@ -546,7 +546,7 @@ void App::drawSettings() {
         ImGui::BulletText("%s", tr("Feedback / too loud: click \"Mute\" in the top-right corner. With high-gain tones the guitar may squeal "
                                    "near the speakers; use the noise gate or turn the volume down."));
         ImGui::BulletText("%s", tr("Shortcuts: Space start/pause, Esc back to start, Left/Right previous/next bar, Up/Down speed, L loop, "
-                                   "W wait mode, M metronome, R reference, F1-F5 switch pages, Ctrl+O import song, Ctrl+V paste tab."));
+                                   "W wait mode, M metronome, R reference, F1-F6 switch pages, Ctrl+O import song, Ctrl+V paste tab."));
         ImGui::BulletText("%s", tr("Lower/steadier latency: run scripts/setup_realtime.sh to set up real-time permissions; you can also add "
                                    "preempt=full threadirqs to the kernel boot parameters."));
         ImGui::BulletText("%s", tr("Song formats: .gtab (this app's text format, see the examples in assets/songs), Guitar Pro 3/4/5/6/7, "

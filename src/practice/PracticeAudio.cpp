@@ -18,6 +18,7 @@ void PracticeAudio::prepare(double fs, int maxBlock) {
     previewSynth_.prepare(fs);
     demoSynth_.prepare(fs);
     click_.prepare(fs);
+    strumClicks_.prepare(fs);
 }
 
 void PracticeAudio::demoSchedule(int ev, double delaySec) {
@@ -39,6 +40,7 @@ void PracticeAudio::demoSchedule(int ev, double delaySec) {
 
 void PracticeAudio::renderDemoInput(float* buf, int n) {
     if (!demoPlayer.load(std::memory_order_relaxed)) return;
+    strumClicks_.renderDemo(buf, n, demoLatencyFrames.load(std::memory_order_relaxed));
     if (tl_ != demoTl_ || std::fabs(pos_ - demoLastPos_) > 0.5 || pos_ < demoLastPos_ - 1e-6) {
         demoTl_ = tl_;  // new song / seek / loop: restart from the current position (including notes just reached)
         demoNextEv_ = tl_ ? tl_->eventAt(pos_ - 0.05 * std::clamp((double)speed.load(), 0.1, 3.0)) : 0;
@@ -325,6 +327,7 @@ void PracticeAudio::process(float* L, float* R, int n, uint64_t frameClock) {
         i += k;
     }
 
+    strumClicks_.process(L, R, n, frameClock, metroVol);
     state_pub_.store((int)state_, std::memory_order_relaxed);
     pos_pub_.store(pos_);
     holding_pub_.store(holding_, std::memory_order_relaxed);

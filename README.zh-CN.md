@@ -54,7 +54,7 @@ sudo apt install build-essential cmake git libasound2-dev libpulse-dev libdbus-1
 不安装, 直接从源码目录运行 (开发用):
 
 ```bash
-./run.sh                       # 第一次会自动下载 Dear ImGui 并编译, 然后启动 build/guitarstudio
+./run.sh                       # 第一次会自动下载 Dear ImGui 和 GLM 并编译, 然后启动 build/guitarstudio
 ./run.sh 我的谱子.gp5           # 直接导入一个谱子并开始练习
 ```
 
@@ -62,7 +62,7 @@ sudo apt install build-essential cmake git libasound2-dev libpulse-dev libdbus-1
 `cmake --install build --prefix 目录` 安装 (install.sh 就是这么做的).
 
 命令行选项: `--simulate` (无声卡模式), `--demo` (演示: 模拟一个玩家自动弹), `--device hw:X,Y`,
-`--tab 0..4`, `--play`, `--preset 名称`, `--lang en|zh` (界面语言), `--scale 1.5` (界面大小). 运行 `guitarstudio --help` 查看全部.
+`--tab 0..5`, `--play`, `--preset 名称`, `--lang en|zh` (界面语言), `--scale 1.5` (界面大小). 运行 `guitarstudio --help` 查看全部.
 
 ## 3. 新手三步
 
@@ -87,6 +87,11 @@ sudo apt install build-essential cmake git libasound2-dev libpulse-dev libdbus-1
 - **节拍器** (M)、**示范音** (R, 合成吉他声弹谱子)、**预备拍**、判定宽松度可调.
   节拍器音量、预备拍数、最后一个音之后几拍结束 (默认都是 2 拍) 在练琴页 "音量/判定..." 和 设置 → 练琴 里调.
 - 和弦用 "音级 (chroma)" 识别, 单音用 McLeod 音高检测 + 起音前后的谐波显著度比较 —— 其他弦还在响也能判断对错.
+- **平面 / 3D** (在时间显示旁边) 切换音符轨道. 3D 视图是一把真实的吉他琴颈 (OpenGL): 玫瑰木指板、镍品丝、钢弦和缠弦、圆点品记和三加三琴头,
+  从琴颈侧面看, 6 弦离你最近. 音符以标着品位的方块朝你飞来, 落在手指按弦的位置; 指板上的圆环提前显示要按的位置 (和弦会显示整个指型),
+  空弦是沿琴颈的长条, 弹中的弦会亮起来. 视角跟着接下来要弹的品位移动, 在琴枕附近弹时会显示琴头. 鼠标滚轮调音符速度; "相机..." 可以调视角.
+- **乐句训练**: 循环一个乐句并逐步加速. 默认从 50% 开始, 每遍弹对 90% 就加快 10%, 直到 100% (都可以调). 乐句来自谱子的段落标记,
+  没有标记的谱子 (比如文本谱) 每 4 小节分一段. 一首弹完的总结里会显示每个乐句的准确率, 并可以一键练习最弱的乐句.
 
 ### 导入谱子
 
@@ -182,6 +187,7 @@ src/analysis/  音高 (McLeod)、起音 (对数谱通量)、音级、谐波显�
 src/practice/  走带 (采样级精确, 等待模式/循环/变速), 评分器, 拨弦合成器 (示范音), 节拍器
 src/song/      谱子模型与导入 (gtab / ASCII / MusicXML / MIDI / Guitar Pro 3-7), 自动把位, 和弦库
 src/ui/        Dear ImGui 界面
+src/scene/     3D 吉他场景 (OpenGL 3.3, GLSL, GLM): 琴颈和琴头、相机、材质、音符 (NoteAnimator, NoteRenderer); 练琴页的 3D 视图
 packaging/     安装用的桌面启动器、程序图标 (SVG; 各尺寸 PNG 用 scripts/render_icons.sh 生成) 和谱子文件类型
 src/common/    中英文界面 (i18n): 源码里是英文, 各模块的 I18nZh.cpp 是中文翻译表
 tests/         离线测试 (不需要声卡): test_common test_fx test_song test_analysis test_practice; test_engine 用真实声卡
@@ -189,4 +195,4 @@ tests/         离线测试 (不需要声卡): test_common test_fx test_song tes
 
 `cmake --build build -j && build/test_practice` —— 用合成的 "模拟玩家" 走完整个练琴流程 (节奏误差/错音/漏音/和弦/等待模式/循环).
 
-许可: MIT. 第三方: [Dear ImGui](https://github.com/ocornut/imgui) (MIT). 内置曲目均为公有领域的传统旋律或原创练习.
+许可: MIT. 第三方: [Dear ImGui](https://github.com/ocornut/imgui) (MIT), [GLM](https://github.com/g-truc/glm) (MIT). 内置曲目均为公有领域的传统旋律或原创练习.

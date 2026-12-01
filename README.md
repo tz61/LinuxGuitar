@@ -60,7 +60,7 @@ The program is optimized for this computer's CPU, so build it on each computer r
 Running from the source tree without installing (for development):
 
 ```bash
-./run.sh                       # first run downloads Dear ImGui and builds, then starts build/guitarstudio
+./run.sh                       # first run downloads Dear ImGui and GLM and builds, then starts build/guitarstudio
 ./run.sh my_song.gp5           # import a song and start practicing right away
 ```
 
@@ -68,7 +68,7 @@ Manual build: `scripts/fetch_deps.sh && cmake -S . -B build && cmake --build bui
 `cmake --install build --prefix DIR` installs it (install.sh does that).
 
 Command-line options: `--simulate` (no-sound-card mode), `--demo` (a simulated player plays the song), `--device hw:X,Y`,
-`--tab 0..4`, `--play`, `--preset NAME`, `--lang en|zh` (UI language), `--scale 1.5` (UI size).
+`--tab 0..5`, `--play`, `--preset NAME`, `--lang en|zh` (UI language), `--scale 1.5` (UI size).
 Run `guitarstudio --help` for the full list.
 
 ## 3. Three steps for beginners
@@ -99,6 +99,27 @@ Run `guitarstudio --help` for the full list.
   "Volume / judging..." on the Practice page and in Settings → Practice.
 - Chords are recognized by pitch class (chroma); single notes use McLeod pitch detection plus a comparison of harmonic salience
   before and after the onset, so judging still works while other strings keep ringing.
+
+### Phrase trainer and 3D view
+
+- **Flat / 3D** (next to the time display) switches the note lane. 3D shows a real guitar neck (OpenGL): rosewood
+  fretboard, nickel frets, steel and wound strings, dot inlays and a three-a-side headstock, seen across the neck with the
+  low E nearest you. Notes come toward you as tiles with their fret number and land on their string where the fingertip
+  goes; finger rings on the fretboard show the coming notes (a chord shows its shape), open strings come as bars along the
+  neck, and a hit string lights up. The camera follows the frets coming up and shows the headstock when you play near the
+  nut. The mouse wheel sets how fast the notes come; "Camera..." adjusts the view.
+- **Phrase trainer** loops one phrase and speeds it up: by default it starts at 50%, and every loop that reaches 90% of
+  its notes raises the speed by 10% until it reaches 100% (all adjustable). Phrases are the song's section markers; songs
+  without them (e.g. text tabs) are split into 4-bar phrases. While it runs, its panel replaces the Next panel.
+- The end-of-song summary shows each phrase's accuracy, with a button to practise the weakest one. Full-speed runs
+  (without wait mode) set each phrase's best score, shown as a coloured line under the overview bar.
+
+### Strum trainer
+
+The Strum page (F6) trains strumming timing. Pick a pattern and tempo and press **Space**: four clicks count you in, then
+eight bars scroll towards the white line, with a dot where each strum really landed. A clean run raises the tempo, a rough
+one lowers it. Only timing is scored; strum direction cannot be heard and extra strums in the gaps are ignored.
+"Line up timing" measures your setup's delay from 16 strums (it sets the same latency calibration as Settings → Practice).
 
 ### Importing songs
 
@@ -177,7 +198,7 @@ it is cleaned up on the next start).
 | ← → | Previous / next bar |
 | ↑ ↓ | Speed ±5% |
 | L / W / M / R | Loop / wait mode / metronome / reference |
-| F1–F5 | Effects / Practice / Tuner / Looper / Settings |
+| F1–F6 | Effects / Practice / Tuner / Looper / Settings / Strum |
 | Ctrl+O / Ctrl+V | Import song / paste tab |
 | Ctrl + / Ctrl − / Ctrl 0 / Ctrl+wheel | Zoom the UI in / out / back to the default 150% (also − / + buttons in the bottom-left corner; Settings → Interface has 100–200% presets) |
 
@@ -211,6 +232,8 @@ src/analysis/  pitch (McLeod), onsets (log spectral flux), chroma, harmonic sali
 src/practice/  transport (sample-accurate, wait mode / loop / speed), scorer, plucked-string synth (reference), metronome
 src/song/      song model and import (gtab / ASCII / MusicXML / MIDI / Guitar Pro 3-7), automatic fingering, chord library
 src/ui/        Dear ImGui user interface
+src/scene/     3D guitar scene (OpenGL 3.3, GLSL, GLM): neck and headstock, camera, materials, notes (NoteAnimator,
+               NoteRenderer); the Practice tab's 3D view
 packaging/     desktop entry, app icon (SVG; PNG sizes from scripts/render_icons.sh) and song file types for install.sh
 src/common/    shared helpers, including i18n: source strings are English, each module's I18nZh.cpp holds the Chinese catalog
 tests/         offline tests (no sound card needed): test_common test_fx test_song test_analysis test_practice;
@@ -227,5 +250,5 @@ registers its Chinese catalog at startup (`src/*/I18nZh.cpp`). Song data uses `E
 All catalogs share one table keyed by the English text, so one English string must always have the same Chinese translation;
 conflicts are reported on stderr at startup.
 
-License: MIT. Third party: [Dear ImGui](https://github.com/ocornut/imgui) (MIT). The built-in songs are public-domain
+License: MIT. Third party: [Dear ImGui](https://github.com/ocornut/imgui) (MIT), [GLM](https://github.com/g-truc/glm) (MIT). The built-in songs are public-domain
 traditional melodies or original exercises.
